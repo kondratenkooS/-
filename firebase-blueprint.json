@@ -1,0 +1,105 @@
+{
+  "entities": {
+    "MovieSite": {
+      "title": "MovieSite",
+      "description": "User-saved movie website bookmark for in-app cinema browser and stream detection.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "name": { "type": "string", "description": "Site display title" },
+        "url": { "type": "string", "description": "Website HTTP/HTTPS URL" },
+        "category": { "type": "string", "description": "Content category label" },
+        "notes": { "type": "string", "description": "Optional user notes" },
+        "favorite": { "type": "boolean", "description": "Pinned favorite flag" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "name", "url", "category", "notes", "favorite", "createdAt", "updatedAt"]
+    },
+    "SavedMedia": {
+      "title": "SavedMedia",
+      "description": "Direct movie/video stream link added manually or captured from a website.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "title": { "type": "string", "description": "Movie or stream title" },
+        "streamUrl": { "type": "string", "description": "Direct video or HLS/DASH stream URL" },
+        "sourceSite": { "type": "string", "description": "Origin website name or domain" },
+        "category": { "type": "string", "description": "Media category label" },
+        "favorite": { "type": "boolean", "description": "Pinned favorite flag" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp" }
+      },
+      "required": ["userId", "title", "streamUrl", "sourceSite", "category", "favorite", "createdAt", "updatedAt"]
+    },
+    "IptvPlaylist": {
+      "title": "IptvPlaylist",
+      "description": "User-added IPTV M3U/M3U8 playlist by URL or inline/file content.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "name": { "type": "string", "description": "Playlist name" },
+        "sourceUrl": { "type": "string", "description": "Remote M3U/M3U8 URL when sourceType is URL" },
+        "inlineContent": { "type": "string", "description": "Inline M3U text when sourceType is INLINE" },
+        "sourceType": { "type": "string", "enum": ["URL", "INLINE"], "description": "Playlist source type" },
+        "channelCount": { "type": "integer", "description": "Parsed channel count" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp" }
+      },
+      "required": ["userId", "name", "sourceUrl", "inlineContent", "sourceType", "channelCount", "createdAt", "updatedAt"]
+    },
+    "FavoriteChannel": {
+      "title": "FavoriteChannel",
+      "description": "Bookmarked IPTV channel for instant one-tap playback.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "name": { "type": "string", "description": "Channel display name" },
+        "streamUrl": { "type": "string", "description": "Channel stream URL" },
+        "logoUrl": { "type": "string", "description": "Optional channel logo URL" },
+        "groupTitle": { "type": "string", "description": "Channel group/category" },
+        "playlistName": { "type": "string", "description": "Origin playlist name" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp" }
+      },
+      "required": ["userId", "name", "streamUrl", "logoUrl", "groupTitle", "playlistName", "createdAt", "updatedAt"]
+    },
+    "WatchHistoryEntry": {
+      "title": "WatchHistoryEntry",
+      "description": "Recently watched movie stream or IPTV channel entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "title": { "type": "string", "description": "Watched title" },
+        "streamUrl": { "type": "string", "description": "Watched stream URL" },
+        "mediaType": { "type": "string", "enum": ["MOVIE", "IPTV"], "description": "Content type" },
+        "playerMode": { "type": "string", "enum": ["BUILTIN", "EXTERNAL"], "description": "Player used" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp" }
+      },
+      "required": ["userId", "title", "streamUrl", "mediaType", "playerMode", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/movieSites/{siteId}": {
+      "schema": { "$ref": "#/entities/MovieSite" },
+      "description": "User's saved movie websites"
+    },
+    "/users/{userId}/savedMedia/{mediaId}": {
+      "schema": { "$ref": "#/entities/SavedMedia" },
+      "description": "User's saved direct movie/video stream links"
+    },
+    "/users/{userId}/iptvPlaylists/{playlistId}": {
+      "schema": { "$ref": "#/entities/IptvPlaylist" },
+      "description": "User's IPTV M3U playlists"
+    },
+    "/users/{userId}/favoriteChannels/{channelId}": {
+      "schema": { "$ref": "#/entities/FavoriteChannel" },
+      "description": "User's favorite IPTV channels"
+    },
+    "/users/{userId}/watchHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/WatchHistoryEntry" },
+      "description": "User's recent playback history"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">КіноХвиля</string>
+    <string name="auth_headline">Ваш персональний український кінотеатр</string>
+    <string name="auth_subtitle">Додавайте сайти з фільмами, IPTV-плейлисти та дивіться у вбудованому або зовнішньому плеєрі з синхронізацією в хмарі.</string>
+    <string name="auth_sign_in_google">Увійти через Google</string>
+    <string name="auth_signing_in">Вхід у профіль…</string>
+    <string name="nav_cinema">Кінозал</string>
+    <string name="nav_sites">Сайти</string>
+    <string name="nav_iptv">IPTV</string>
+    <string name="nav_profile">Профіль</string>
+    <string name="player_builtin">Вбудований плеєр</string>
+    <string name="player_external">Зовнішній плеєр</string>
+    <string name="player_no_external_app">Не знайдено зовнішній відеоплеєр (VLC, MX Player тощо).</string>
+    <string name="action_add_site">Додати сайт</string>
+    <string name="action_add_movie_link">Додати посилання</string>
+    <string name="action_add_playlist">Додати плейлист</string>
+    <string name="action_sign_out">Вийти</string>
+</resources>

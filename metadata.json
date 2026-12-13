@@ -1,0 +1,6 @@
+{
+  "name": "КіноХвиля",
+  "description": "Український онлайн-кінотеатр та IPTV-плеєр із вбудованим і зовнішнім програвачем та власними списками сайтів і плейлистів.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
