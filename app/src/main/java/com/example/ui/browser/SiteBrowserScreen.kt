@@ -30,11 +30,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.OpenInBrowser
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -86,7 +88,8 @@ fun SiteBrowserScreen(
     onClose: () -> Unit,
     onPlayBuiltin: (PlaybackRequest) -> Unit,
     onPlayExternal: (PlaybackRequest) -> Unit,
-    onSaveStream: (title: String, streamUrl: String, sourceSite: String) -> Unit
+    onSaveStream: (title: String, streamUrl: String, sourceSite: String) -> Unit,
+    onSendMagnetToTorrServer: (String) -> Unit
 ) {
     val context = LocalContext.current
     var currentUrl by remember { mutableStateOf(site.url) }
@@ -96,6 +99,7 @@ fun SiteBrowserScreen(
     var canGoBack by remember { mutableStateOf(false) }
     var showStreamsSheet by remember { mutableStateOf(false) }
     val detectedStreams = remember { mutableStateListOf<String>() }
+    val detectedMagnets = remember { mutableStateListOf<String>() }
 
     fun recordDetectedUrl(candidate: String) {
         val clean = candidate.trim()
@@ -104,6 +108,13 @@ fun SiteBrowserScreen(
             !detectedStreams.contains(clean)
         ) {
             detectedStreams.add(0, clean)
+        }
+    }
+
+    fun recordDetectedMagnet(candidate: String) {
+        val clean = candidate.trim()
+        if (clean.startsWith("magnet:", ignoreCase = true) && !detectedMagnets.contains(clean)) {
+            detectedMagnets.add(0, clean)
         }
     }
 
@@ -123,6 +134,11 @@ fun SiteBrowserScreen(
                     fun onStreamFound(url: String) {
                         post { recordDetectedUrl(url) }
                     }
+
+                    @JavascriptInterface
+                    fun onMagnetFound(url: String) {
+                        post { recordDetectedMagnet(url) }
+                    }
                 },
                 "KinoSniffer"
             )
@@ -137,6 +153,21 @@ fun SiteBrowserScreen(
                 }
             }
             webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    val reqUrl = request?.url?.toString().orEmpty()
+                    if (reqUrl.startsWith("magnet:", ignoreCase = true)) {
+                        post {
+                            recordDetectedMagnet(reqUrl)
+                            onSendMagnetToTorrServer(reqUrl)
+                        }
+                        return true
+                    }
+                    return false
+                }
+
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     if (!url.isNullOrBlank()) currentUrl = url
                     isLoading = true
@@ -153,6 +184,10 @@ fun SiteBrowserScreen(
                           elems.forEach(function(el) {
                             var src = el.currentSrc || el.src;
                             if (src && window.KinoSniffer) { window.KinoSniffer.onStreamFound(src); }
+                          });
+                          var links = document.querySelectorAll('a[href^="magnet:"]');
+                          links.forEach(function(a) {
+                            if (a.href && window.KinoSniffer) { window.KinoSniffer.onMagnetFound(a.href); }
                           });
                         })();
                         """.trimIndent(),
@@ -279,7 +314,8 @@ fun SiteBrowserScreen(
             }
         }
 
-        if (detectedStreams.isNotEmpty()) {
+        val totalDetected = detectedStreams.size + detectedMagnets.size
+        if (totalDetected > 0) {
             FloatingActionButton(
                 onClick = { showStreamsSheet = true },
                 containerColor = KinoGold,
@@ -296,7 +332,7 @@ fun SiteBrowserScreen(
                 ) {
                     Icon(Icons.Rounded.VideoLibrary, contentDescription = null)
                     Text(
-                        text = "Відео (${detectedStreams.size})",
+                        text = "Потоки ($totalDetected)",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -323,21 +359,71 @@ fun SiteBrowserScreen(
                 ) {
                     Icon(Icons.Rounded.Language, contentDescription = null, tint = KinoGold)
                     Text(
-                        text = "Знайдені відеопотоки",
+                        text = "Знайдені потоки та magnet-лінки",
                         style = MaterialTheme.typography.titleLarge,
                         color = KinoTextPrimary
                     )
                 }
                 Text(
-                    text = "Оберіть потік для запуску у вбудованому чи зовнішньому плеєрі або збережіть у вашу бібліотеку.",
+                    text = "Відеопотоки можна запустити одразу, а magnet-посилання — надіслати у ваш TorrServer.",
                     style = MaterialTheme.typography.bodySmall,
                     color = KinoTextSecondary
                 )
 
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.height(280.dp)
+                    modifier = Modifier.height(300.dp)
                 ) {
+                    items(detectedMagnets) { magnetUrl ->
+                        Surface(
+                            color = KinoSurface,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, KinoGold.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Link, contentDescription = null, tint = KinoGold, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = "Magnet-посилання",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = KinoGold,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = magnetUrl,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = KinoTextPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Button(
+                                    onClick = {
+                                        showStreamsSheet = false
+                                        onSendMagnetToTorrServer(magnetUrl)
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = KinoGold,
+                                        contentColor = KinoObsidian
+                                    ),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Rounded.Dns, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Надіслати в TorrServer", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
                     items(detectedStreams) { streamUrl ->
                         Surface(
                             color = KinoSurface,
@@ -399,7 +485,7 @@ fun SiteBrowserScreen(
                                         },
                                         modifier = Modifier.weight(1f)
                                     ) {
-                                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text("Зовнішній", maxLines = 1)
                                     }

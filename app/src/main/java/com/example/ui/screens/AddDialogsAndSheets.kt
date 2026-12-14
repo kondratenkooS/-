@@ -614,3 +614,168 @@ fun AddPlaylistDialog(
         }
     )
 }
+
+@Composable
+fun AddTorrServerDialog(
+    initialRegion: String = "Україна",
+    onDismiss: () -> Unit,
+    onConfirm: (name: String, baseUrl: String, region: String, username: String, password: String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var baseUrl by remember { mutableStateOf("http://") }
+    var selectedRegion by remember(initialRegion) { mutableStateOf(initialRegion) }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var showAuthFields by remember { mutableStateOf(false) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    val regions = listOf("Україна", "Росія", "Локальний", "Інший")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = KinoMidnight,
+        title = {
+            Text(
+                text = "Додати TorrServer",
+                style = MaterialTheme.typography.headlineSmall,
+                color = KinoTextPrimary
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        name = "Локальний TorrServe"
+                        baseUrl = "http://127.0.0.1:8090"
+                        selectedRegion = "Локальний"
+                        validationError = null
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Заповнити локальний (127.0.0.1:8090)", color = KinoAzure)
+                }
+
+                Text(
+                    text = "Регіон сервера",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = KinoTextSecondary
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    regions.forEach { region ->
+                        FilterChip(
+                            selected = selectedRegion == region,
+                            onClick = { selectedRegion = region },
+                            label = { Text(region) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = KinoGold,
+                                selectedLabelColor = KinoObsidian
+                            )
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        validationError = null
+                    },
+                    label = { Text("Назва сервера") },
+                    placeholder = { Text("Наприклад: Мій TorrServer ($selectedRegion)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dialog_torr_name_input")
+                )
+
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = {
+                        baseUrl = it
+                        validationError = null
+                    },
+                    label = { Text("Адреса (IP або домен з портом)") },
+                    placeholder = { Text("http://192.168.1.100:8090") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dialog_torr_url_input")
+                )
+
+                TextButton(
+                    onClick = { showAuthFields = !showAuthFields },
+                    modifier = Modifier.align(Alignment.Start)
+                ) {
+                    Text(
+                        text = if (showAuthFields) "Сховати логін і пароль" else "+ Додати логін і пароль (Basic Auth)",
+                        color = KinoGold
+                    )
+                }
+
+                if (showAuthFields) {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it.take(80) },
+                        label = { Text("Логін (необов'язково)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it.take(120) },
+                        label = { Text("Пароль (необов'язково)") },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                validationError?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val normalized = CinemaRepository.normalizeServerUrl(baseUrl)
+                    val resolvedName = name.trim().ifBlank { "TorrServer ($selectedRegion)" }
+                    if (!CinemaRepository.isValidHttpUrl(normalized)) {
+                        validationError = "Вкажіть коректну адресу сервера (http://ip:8090)"
+                    } else {
+                        onConfirm(resolvedName, normalized, selectedRegion, username.trim(), password)
+                        onDismiss()
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = KinoGold,
+                    contentColor = KinoObsidian
+                ),
+                modifier = Modifier.testTag("dialog_torr_save_button")
+            ) {
+                Text("Зберегти", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Скасувати", color = KinoTextSecondary)
+            }
+        }
+    )
+}
+

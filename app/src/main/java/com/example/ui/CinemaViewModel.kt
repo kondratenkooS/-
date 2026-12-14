@@ -15,8 +15,11 @@ import com.example.data.model.PlayerPreference
 import com.example.data.model.SavedMedia
 import com.example.data.model.StarterCatalog
 import com.example.data.model.StarterMoviePortal
+import com.example.data.model.TorrServerProfile
+import com.example.data.model.TorrServerTorrent
 import com.example.data.model.WatchHistoryEntry
 import com.example.data.preferences.PlayerPreferences
+import com.example.data.torrserver.TorrServerClient
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -47,11 +50,26 @@ data class IptvViewerState(
     val selectedGroup: String = "Усі"
 )
 
+data class TorrServerViewerState(
+    val activeServerId: String? = null,
+    val selectedRegionFilter: String = "Усі",
+    val connectionStatus: String? = null,
+    val isConnectionOnline: Boolean? = null,
+    val isCheckingConnection: Boolean = false,
+    val torrents: List<TorrServerTorrent> = emptyList(),
+    val isLoadingTorrents: Boolean = false,
+    val isAddingTorrent: Boolean = false,
+    val errorMessage: String? = null,
+    val expandedHash: String? = null,
+    val prefilledMagnet: String = ""
+)
+
 class CinemaViewModel(
     private val repository: CinemaRepository,
     private val m3uService: M3uPlaylistService,
     private val playerPreferences: PlayerPreferences,
-    private val currentUserId: String
+    private val currentUserId: String,
+    private val torrServerClient: TorrServerClient = TorrServerClient()
 ) : ViewModel() {
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 16)
@@ -72,11 +90,17 @@ class CinemaViewModel(
     val watchHistoryState: StateFlow<UiState<List<WatchHistoryEntry>>> =
         repository.observeWatchHistory(currentUserId).toUiState("історію переглядів")
 
+    val torrServersState: StateFlow<UiState<List<TorrServerProfile>>> =
+        repository.observeTorrServers(currentUserId).toUiState("сервери TorrServer")
+
     val playerPreference: StateFlow<PlayerPreference> = playerPreferences.playerPreference
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), PlayerPreference.ASK)
 
     private val _iptvViewer = MutableStateFlow(IptvViewerState())
     val iptvViewer: StateFlow<IptvViewerState> = _iptvViewer.asStateFlow()
+
+    private val _torrServerViewer = MutableStateFlow(TorrServerViewerState())
+    val torrServerViewer: StateFlow<TorrServerViewerState> = _torrServerViewer.asStateFlow()
 
     private val _activePlayback = MutableStateFlow<PlaybackRequest?>(null)
     val activePlayback: StateFlow<PlaybackRequest?> = _activePlayback.asStateFlow()
@@ -98,6 +122,22 @@ class CinemaViewModel(
                     }
                 } else if (state is UiState.Success && state.data.isEmpty()) {
                     _iptvViewer.value = IptvViewerState()
+                }
+            }
+        }
+        viewModelScope.launch {
+            torrServersState.collect { state ->
+                if (state is UiState.Success && state.data.isNotEmpty()) {
+                    val currentId = _torrServerViewer.value.activeServerId
+                    val stillExists = state.data.any { it.id == currentId }
+                    if (currentId == null || !stillExists) {
+                        selectTorrServer(state.data.first())
+                    }
+                } else if (state is UiState.Success && state.data.isEmpty()) {
+                    _torrServerViewer.value = TorrServerViewerState(
+                        selectedRegionFilter = _torrServerViewer.value.selectedRegionFilter,
+                        prefilledMagnet = _torrServerViewer.value.prefilledMagnet
+                    )
                 }
             }
         }
@@ -393,6 +433,208 @@ class CinemaViewModel(
         viewModelScope.launch {
             repository.deleteWatchHistoryEntry(historyId)
         }
+    }
+
+    fun setTorrRegionFilter(region: String) {
+        val currentState = _torrServerViewer.value.copy(selectedRegionFilter = region)
+        _torrServerViewer.value = currentState
+        val servers = (torrServersState.value as? UiState.Success)?.data.orEmpty()
+        val matching = if (region == "Усі") servers else servers.filter { it.region == region }
+        if (matching.isNotEmpty() && matching.none { it.id == currentState.activeServerId }) {
+            selectTorrServer(matching.first())
+        }
+    }
+
+    fun selectTorrServer(profile: TorrServerProfile) {
+        _torrServerViewer.value = _torrServerViewer.value.copy(
+            activeServerId = profile.id,
+            connectionStatus = "Перевірка з'єднання з ${profile.baseUrl}...",
+            isConnectionOnline = null,
+            errorMessage = null,
+            expandedHash = null
+        )
+        checkTorrServerConnection(profile)
+        refreshTorrServerTorrents(profile)
+    }
+
+    fun addTorrServer(
+        name: String,
+        baseUrl: String,
+        region: String,
+        username: String,
+        password: String
+    ) {
+        viewModelScope.launch {
+            repository.addTorrServer(name, baseUrl, region, username, password)
+                .onSuccess { _events.tryEmit("Сервер «${name.trim()}» ($region) збережено") }
+                .onFailure { _events.tryEmit(it.message ?: "Не вдалося зберегти сервер") }
+        }
+    }
+
+    fun addLocalTorrServerPreset() {
+        addTorrServer(
+            name = "Локальний TorrServe",
+            baseUrl = "http://127.0.0.1:8090",
+            region = "Локальний",
+            username = "",
+            password = ""
+        )
+    }
+
+    fun toggleTorrServerFavorite(profile: TorrServerProfile) {
+        viewModelScope.launch {
+            repository.toggleTorrServerFavorite(profile.id, !profile.favorite)
+                .onFailure { _events.tryEmit(it.message ?: "Не вдалося оновити обране") }
+        }
+    }
+
+    fun deleteTorrServer(serverId: String) {
+        viewModelScope.launch {
+            repository.deleteTorrServer(serverId)
+                .onSuccess { _events.tryEmit("Сервер видалено") }
+                .onFailure { _events.tryEmit(it.message ?: "Не вдалося видалити сервер") }
+        }
+    }
+
+    fun checkTorrServerConnection(profile: TorrServerProfile) {
+        viewModelScope.launch {
+            _torrServerViewer.value = _torrServerViewer.value.copy(isCheckingConnection = true)
+            torrServerClient.echo(profile)
+                .onSuccess { version ->
+                    _torrServerViewer.value = _torrServerViewer.value.copy(
+                        isCheckingConnection = false,
+                        isConnectionOnline = true,
+                        connectionStatus = "Онлайн • $version"
+                    )
+                }
+                .onFailure { err ->
+                    _torrServerViewer.value = _torrServerViewer.value.copy(
+                        isCheckingConnection = false,
+                        isConnectionOnline = false,
+                        connectionStatus = err.message ?: "Сервер недоступний"
+                    )
+                }
+        }
+    }
+
+    fun refreshTorrServerTorrents(profile: TorrServerProfile) {
+        viewModelScope.launch {
+            _torrServerViewer.value = _torrServerViewer.value.copy(
+                isLoadingTorrents = true,
+                errorMessage = null
+            )
+            torrServerClient.listTorrents(profile)
+                .onSuccess { list ->
+                    _torrServerViewer.value = _torrServerViewer.value.copy(
+                        torrents = list,
+                        isLoadingTorrents = false,
+                        errorMessage = null
+                    )
+                }
+                .onFailure { err ->
+                    _torrServerViewer.value = _torrServerViewer.value.copy(
+                        torrents = emptyList(),
+                        isLoadingTorrents = false,
+                        errorMessage = err.message ?: "Не вдалося завантажити торренти з ${profile.baseUrl}"
+                    )
+                }
+        }
+    }
+
+    fun addMagnetToTorrServer(profile: TorrServerProfile, link: String, title: String = "") {
+        val cleanLink = link.trim()
+        if (cleanLink.isBlank()) return
+        viewModelScope.launch {
+            _torrServerViewer.value = _torrServerViewer.value.copy(
+                isAddingTorrent = true,
+                errorMessage = null
+            )
+            torrServerClient.addTorrent(profile, cleanLink, title)
+                .onSuccess { added ->
+                    val updatedList = buildList {
+                        add(added)
+                        addAll(_torrServerViewer.value.torrents.filterNot { it.hash == added.hash })
+                    }
+                    _torrServerViewer.value = _torrServerViewer.value.copy(
+                        torrents = updatedList,
+                        isAddingTorrent = false,
+                        expandedHash = added.hash,
+                        prefilledMagnet = ""
+                    )
+                    _events.tryEmit("Торрент «${added.title}» додано")
+                    if (added.files.isEmpty() && added.hash.isNotBlank()) {
+                        refreshSingleTorrent(profile, added.hash)
+                    }
+                }
+                .onFailure { err ->
+                    _torrServerViewer.value = _torrServerViewer.value.copy(
+                        isAddingTorrent = false,
+                        errorMessage = err.message ?: "Помилка додавання торрента"
+                    )
+                    _events.tryEmit(err.message ?: "Помилка додавання торрента")
+                }
+        }
+    }
+
+    fun sendMagnetFromBrowser(magnetUrl: String) {
+        val servers = (torrServersState.value as? UiState.Success)?.data.orEmpty()
+        val active = servers.firstOrNull { it.id == _torrServerViewer.value.activeServerId }
+            ?: servers.firstOrNull()
+        if (active == null) {
+            _torrServerViewer.value = _torrServerViewer.value.copy(prefilledMagnet = magnetUrl)
+            _events.tryEmit("Додайте TorrServer, щоб відкрити це magnet-посилання")
+        } else {
+            addMagnetToTorrServer(active, magnetUrl)
+        }
+    }
+
+    fun toggleTorrentExpanded(profile: TorrServerProfile, hash: String) {
+        val currentlyExpanded = _torrServerViewer.value.expandedHash
+        if (currentlyExpanded == hash) {
+            _torrServerViewer.value = _torrServerViewer.value.copy(expandedHash = null)
+        } else {
+            _torrServerViewer.value = _torrServerViewer.value.copy(expandedHash = hash)
+            val target = _torrServerViewer.value.torrents.firstOrNull { it.hash == hash }
+            if (target != null && target.files.isEmpty()) {
+                refreshSingleTorrent(profile, hash)
+            }
+        }
+    }
+
+    fun refreshSingleTorrent(profile: TorrServerProfile, hash: String) {
+        viewModelScope.launch {
+            torrServerClient.getTorrent(profile, hash)
+                .onSuccess { updated ->
+                    val replaced = _torrServerViewer.value.torrents.map { item ->
+                        if (item.hash == updated.hash) updated else item
+                    }
+                    _torrServerViewer.value = _torrServerViewer.value.copy(torrents = replaced)
+                }
+                .onFailure { err ->
+                    _events.tryEmit(err.message ?: "Не вдалося оновити файли торрента")
+                }
+        }
+    }
+
+    fun removeTorrentFromServer(profile: TorrServerProfile, hash: String) {
+        viewModelScope.launch {
+            torrServerClient.removeTorrent(profile, hash)
+                .onSuccess {
+                    val remaining = _torrServerViewer.value.torrents.filterNot { it.hash == hash }
+                    _torrServerViewer.value = _torrServerViewer.value.copy(
+                        torrents = remaining,
+                        expandedHash = if (_torrServerViewer.value.expandedHash == hash) null else _torrServerViewer.value.expandedHash
+                    )
+                    _events.tryEmit("Торрент видалено із сервера")
+                }
+                .onFailure { err ->
+                    _events.tryEmit(err.message ?: "Не вдалося видалити торрент")
+                }
+        }
+    }
+
+    fun showUiMessage(message: String) {
+        _events.tryEmit(message)
     }
 
     private fun logWatchHistory(request: PlaybackRequest, playerMode: String) {

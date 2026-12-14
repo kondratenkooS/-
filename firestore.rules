@@ -74,8 +74,18 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
              isHttpUrl(data.streamUrl) &&
-             data.mediaType in ['MOVIE', 'IPTV'] &&
+             data.mediaType in ['MOVIE', 'IPTV', 'TORRSERVER'] &&
              data.playerMode in ['BUILTIN', 'EXTERNAL'];
+    }
+
+    function isValidTorrServerProfile(data) {
+      return data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             isHttpUrl(data.baseUrl) &&
+             data.region in ['Україна', 'Росія', 'Локальний', 'Інший'] &&
+             data.username is string && data.username.size() <= 80 &&
+             data.password is string && data.password.size() <= 120 &&
+             data.favorite is bool;
     }
 
     match /users/{userId} {
@@ -197,6 +207,30 @@ service cloud.firestore {
                          incoming().updatedAt <= request.time &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'streamUrl', 'mediaType', 'playerMode', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(historyId);
+      }
+
+      match /torrServers/{serverId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(serverId);
+        allow create: if isOwner(userId) &&
+                         isValidId(serverId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'name', 'baseUrl', 'region', 'username', 'password', 'favorite', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'baseUrl', 'region', 'username', 'password', 'favorite', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidTorrServerProfile(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(serverId) &&
+                         isValidTorrServerProfile(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'baseUrl', 'region', 'username', 'password', 'favorite', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(serverId);
       }
     }
   }

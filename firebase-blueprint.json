@@ -72,12 +72,29 @@
         "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
         "title": { "type": "string", "description": "Watched title" },
         "streamUrl": { "type": "string", "description": "Watched stream URL" },
-        "mediaType": { "type": "string", "enum": ["MOVIE", "IPTV"], "description": "Content type" },
+        "mediaType": { "type": "string", "enum": ["MOVIE", "IPTV", "TORRSERVER"], "description": "Content type" },
         "playerMode": { "type": "string", "enum": ["BUILTIN", "EXTERNAL"], "description": "Player used" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp" }
       },
       "required": ["userId", "title", "streamUrl", "mediaType", "playerMode", "createdAt", "updatedAt"]
+    },
+    "TorrServerProfile": {
+      "title": "TorrServerProfile",
+      "description": "User-configured TorrServer MatriX endpoint (Ukraine, Russia, Local, or Custom).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "name": { "type": "string", "description": "Server display label" },
+        "baseUrl": { "type": "string", "description": "Server HTTP/HTTPS base URL" },
+        "region": { "type": "string", "enum": ["Україна", "Росія", "Локальний", "Інший"], "description": "Server region tag" },
+        "username": { "type": "string", "description": "Optional HTTP Basic Auth username" },
+        "password": { "type": "string", "description": "Optional HTTP Basic Auth password" },
+        "favorite": { "type": "boolean", "description": "Pinned default server flag" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server update timestamp" }
+      },
+      "required": ["userId", "name", "baseUrl", "region", "username", "password", "favorite", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -100,6 +117,10 @@
     "/users/{userId}/watchHistory/{historyId}": {
       "schema": { "$ref": "#/entities/WatchHistoryEntry" },
       "description": "User's recent playback history"
+    },
+    "/users/{userId}/torrServers/{serverId}": {
+      "schema": { "$ref": "#/entities/TorrServerProfile" },
+      "description": "User's TorrServer server profiles (Ukraine, Russia, Local, Custom)"
     }
   }
 }

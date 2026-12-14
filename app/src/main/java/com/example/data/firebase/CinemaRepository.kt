@@ -6,6 +6,7 @@ import com.example.data.model.FavoriteChannel
 import com.example.data.model.IptvPlaylist
 import com.example.data.model.MovieSite
 import com.example.data.model.SavedMedia
+import com.example.data.model.TorrServerProfile
 import com.example.data.model.WatchHistoryEntry
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -82,6 +83,9 @@ class CinemaRepository(
 
     fun observeWatchHistory(userId: String): Flow<List<WatchHistoryEntry>> =
         observeUserCollection(userId, "watchHistory", WatchHistoryEntry::class.java)
+
+    fun observeTorrServers(userId: String): Flow<List<TorrServerProfile>> =
+        observeUserCollection(userId, "torrServers", TorrServerProfile::class.java)
 
     suspend fun addMovieSite(
         name: String,
@@ -329,7 +333,11 @@ class CinemaRepository(
         if (!isValidHttpUrl(cleanUrl) || cleanUrl.length > 1000) {
             return Result.failure(IllegalArgumentException("Некоректний URL потоку"))
         }
-        val safeMediaType = if (mediaType == "IPTV") "IPTV" else "MOVIE"
+        val safeMediaType = when (mediaType) {
+            "IPTV" -> "IPTV"
+            "TORRSERVER" -> "TORRSERVER"
+            else -> "MOVIE"
+        }
         val safePlayerMode = if (playerMode == "EXTERNAL") "EXTERNAL" else "BUILTIN"
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/watchHistory"
         return try {
@@ -358,6 +366,73 @@ class CinemaRepository(
     suspend fun deleteWatchHistoryEntry(historyId: String): Result<Unit> =
         deleteUserDoc("watchHistory", historyId)
 
+    suspend fun addTorrServer(
+        name: String,
+        baseUrl: String,
+        region: String,
+        username: String,
+        password: String
+    ): Result<Unit> {
+        val cleanName = name.trim().take(80)
+        val cleanUrl = normalizeServerUrl(baseUrl).take(500)
+        val cleanRegion = if (region in listOf("Україна", "Росія", "Локальний", "Інший")) region else "Інший"
+        val cleanUser = username.trim().take(80)
+        val cleanPass = password.take(120)
+        if (cleanName.isBlank()) return Result.failure(IllegalArgumentException("Вкажіть назву сервера"))
+        if (!isValidHttpUrl(cleanUrl)) {
+            return Result.failure(IllegalArgumentException("Вкажіть коректну адресу сервера (http:// або https://)"))
+        }
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/torrServers"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid).collection("torrServers").document()
+            docPath = docRef.path
+            val payload = mapOf(
+                "userId" to uid,
+                "name" to cleanName,
+                "baseUrl" to cleanUrl,
+                "region" to cleanRegion,
+                "username" to cleanUser,
+                "password" to cleanPass,
+                "favorite" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleTorrServerFavorite(serverId: String, favorite: Boolean): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/torrServers/$serverId"
+        return try {
+            val uid = requireUserId()
+            require(serverId.isNotBlank())
+            val docRef = db.collection("users").document(uid).collection("torrServers").document(serverId)
+            docPath = docRef.path
+            docRef.update(
+                mapOf(
+                    "favorite" to favorite,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteTorrServer(serverId: String): Result<Unit> =
+        deleteUserDoc("torrServers", serverId)
+
     private suspend fun deleteUserDoc(collectionName: String, docId: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/$collectionName/$docId"
         return try {
@@ -385,6 +460,18 @@ class CinemaRepository(
                 trimmed
             } else {
                 "https://$trimmed"
+            }
+        }
+
+        fun normalizeServerUrl(raw: String): String {
+            val trimmed = raw.trim().trimEnd('/')
+            if (trimmed.isEmpty()) return ""
+            return if (trimmed.startsWith("http://", ignoreCase = true) ||
+                trimmed.startsWith("https://", ignoreCase = true)
+            ) {
+                trimmed
+            } else {
+                "http://$trimmed"
             }
         }
 

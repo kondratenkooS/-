@@ -120,13 +120,18 @@ fun BuiltinPlayerScreen(
     var durationMs by remember { mutableLongStateOf(0L) }
     var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
 
-    val exoPlayer = remember(request.streamUrl, request.userAgent) {
+    val exoPlayer = remember(request.streamUrl, request.userAgent, request.httpHeaders) {
         val ua = request.userAgent.ifBlank { "KinoKhvylia/1.0 (Android; ExoPlayer)" }
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(ua)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15000)
             .setReadTimeoutMs(20000)
+            .apply {
+                if (request.httpHeaders.isNotEmpty()) {
+                    setDefaultRequestProperties(request.httpHeaders)
+                }
+            }
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
             .build().apply {

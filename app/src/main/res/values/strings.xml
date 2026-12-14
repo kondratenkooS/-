@@ -7,6 +7,7 @@
     <string name="nav_cinema">Кінозал</string>
     <string name="nav_sites">Сайти</string>
     <string name="nav_iptv">IPTV</string>
+    <string name="nav_torrserver">TorrServer</string>
     <string name="nav_profile">Профіль</string>
     <string name="player_builtin">Вбудований плеєр</string>
     <string name="player_external">Зовнішній плеєр</string>

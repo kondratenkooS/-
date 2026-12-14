@@ -102,7 +102,37 @@ data class PlaybackRequest(
     val isLive: Boolean = false,
     val mediaType: String = "MOVIE",
     val userAgent: String = "",
-    val subtitle: String = ""
+    val subtitle: String = "",
+    val httpHeaders: Map<String, String> = emptyMap()
+)
+
+@Keep
+@IgnoreExtraProperties
+data class TorrServerProfile(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val name: String = "",
+    val baseUrl: String = "",
+    val region: String = "Україна",
+    val username: String = "",
+    val password: String = "",
+    val favorite: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+data class TorrServerFile(
+    val id: Int,
+    val path: String,
+    val lengthBytes: Long
+)
+
+data class TorrServerTorrent(
+    val hash: String,
+    val title: String,
+    val poster: String = "",
+    val totalSizeBytes: Long = 0L,
+    val files: List<TorrServerFile> = emptyList()
 )
 
 data class StarterMoviePortal(

@@ -209,3 +209,49 @@ test("SavedMedia, IptvPlaylist, FavoriteChannel, WatchHistoryEntry: owner CRUD &
     })
   );
 });
+
+test("TorrServerProfile: owner CRUD, region allowlist, and cross-user denial", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = new Date(Date.now() - 5000);
+
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/torrServers`).doc("ts_ua").set({
+      userId: ALICE_UID,
+      name: "TorrServer Україна",
+      baseUrl: "http://127.0.0.1:8090",
+      region: "Україна",
+      username: "",
+      password: "",
+      favorite: true,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/torrServers`).doc("ts_ua").update({
+      region: "Росія",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Invalid region rejected
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/torrServers`).doc("ts_bad").set({
+      userId: ALICE_UID,
+      name: "Bad Region",
+      baseUrl: "http://127.0.0.1:8090",
+      region: "Mars",
+      username: "",
+      password: "",
+      favorite: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Cross-user read denied
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/torrServers`).get());
+});
+

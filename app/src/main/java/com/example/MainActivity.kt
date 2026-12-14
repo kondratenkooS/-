@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Movie
@@ -57,6 +59,7 @@ import com.example.data.iptv.M3uPlaylistService
 import com.example.data.model.PlaybackRequest
 import com.example.data.model.PlayerPreference
 import com.example.data.preferences.PlayerPreferences
+import com.example.data.torrserver.TorrServerClient
 import com.example.player.ExternalPlayerLauncher
 import com.example.ui.CinemaViewModel
 import com.example.ui.auth.AuthScreen
@@ -66,11 +69,13 @@ import com.example.ui.player.BuiltinPlayerScreen
 import com.example.ui.screens.AddMovieSiteDialog
 import com.example.ui.screens.AddPlaylistDialog
 import com.example.ui.screens.AddSavedMediaDialog
+import com.example.ui.screens.AddTorrServerDialog
 import com.example.ui.screens.CinemaHomeScreen
 import com.example.ui.screens.IptvScreen
 import com.example.ui.screens.MovieSitesScreen
 import com.example.ui.screens.PlayerChoiceBottomSheet
 import com.example.ui.screens.ProfileScreen
+import com.example.ui.screens.TorrServerScreen
 import com.example.ui.theme.KinoGold
 import com.example.ui.theme.KinoGoldMuted
 import com.example.ui.theme.KinoMidnight
@@ -117,6 +122,7 @@ private enum class MainTab(
     CINEMA(R.string.nav_cinema, Icons.Rounded.Movie, Icons.Outlined.Movie, "tab_cinema"),
     SITES(R.string.nav_sites, Icons.Rounded.Language, Icons.Outlined.Language, "tab_sites"),
     IPTV(R.string.nav_iptv, Icons.Rounded.LiveTv, Icons.Outlined.LiveTv, "tab_iptv"),
+    TORRSERVER(R.string.nav_torrserver, Icons.Rounded.Dns, Icons.Outlined.Dns, "tab_torrserver"),
     PROFILE(R.string.nav_profile, Icons.Rounded.Person, Icons.Outlined.Person, "tab_profile")
 }
 
@@ -151,7 +157,8 @@ private fun MainShell(user: FirebaseUser) {
                     repository = CinemaRepository(db),
                     m3uService = M3uPlaylistService(),
                     playerPreferences = PlayerPreferences(app),
-                    currentUserId = user.uid
+                    currentUserId = user.uid,
+                    torrServerClient = TorrServerClient()
                 )
             }
         }
@@ -162,8 +169,10 @@ private fun MainShell(user: FirebaseUser) {
     val playlistsState by viewModel.playlistsState.collectAsStateWithLifecycle()
     val favoriteChannelsState by viewModel.favoriteChannelsState.collectAsStateWithLifecycle()
     val watchHistoryState by viewModel.watchHistoryState.collectAsStateWithLifecycle()
+    val torrServersState by viewModel.torrServersState.collectAsStateWithLifecycle()
     val playerPreference by viewModel.playerPreference.collectAsStateWithLifecycle()
     val iptvViewer by viewModel.iptvViewer.collectAsStateWithLifecycle()
+    val torrServerViewer by viewModel.torrServerViewer.collectAsStateWithLifecycle()
     val activePlayback by viewModel.activePlayback.collectAsStateWithLifecycle()
     val activeBrowserSite by viewModel.activeBrowserSite.collectAsStateWithLifecycle()
     val pendingChoice by viewModel.pendingPlayerChoice.collectAsStateWithLifecycle()
@@ -172,6 +181,8 @@ private fun MainShell(user: FirebaseUser) {
     var showAddSiteDialog by remember { mutableStateOf(false) }
     var showAddMediaDialog by remember { mutableStateOf(false) }
     var showAddPlaylistDialog by remember { mutableStateOf(false) }
+    var showAddTorrServerDialog by remember { mutableStateOf(false) }
+    var addTorrServerInitialRegion by remember { mutableStateOf("Україна") }
 
     fun launchExternal(request: PlaybackRequest) {
         when (val res = ExternalPlayerLauncher.launchExternalPlayer(context, request.streamUrl, request.title)) {
@@ -216,6 +227,11 @@ private fun MainShell(user: FirebaseUser) {
             },
             onSaveStream = { title, url, src ->
                 viewModel.addSavedMedia(title, url, src, "Фільм")
+            },
+            onSendMagnetToTorrServer = { magnetUrl ->
+                viewModel.closeBrowser()
+                selectedTab = MainTab.TORRSERVER
+                viewModel.sendMagnetFromBrowser(magnetUrl)
             }
         )
         return
@@ -331,6 +347,38 @@ private fun MainShell(user: FirebaseUser) {
                         }
                     )
 
+                    MainTab.TORRSERVER -> TorrServerScreen(
+                        serversState = torrServersState,
+                        viewerState = torrServerViewer,
+                        onOpenAddServer = { initialRegion ->
+                            addTorrServerInitialRegion = initialRegion
+                            showAddTorrServerDialog = true
+                        },
+                        onAddLocalPreset = { viewModel.addLocalTorrServerPreset() },
+                        onSelectRegionFilter = { viewModel.setTorrRegionFilter(it) },
+                        onSelectServer = { viewModel.selectTorrServer(it) },
+                        onToggleFavorite = { viewModel.toggleTorrServerFavorite(it) },
+                        onDeleteServer = { viewModel.deleteTorrServer(it) },
+                        onCheckConnection = { viewModel.checkTorrServerConnection(it) },
+                        onRefreshTorrents = { viewModel.refreshTorrServerTorrents(it) },
+                        onAddMagnet = { server, link, title ->
+                            viewModel.addMagnetToTorrServer(server, link, title)
+                        },
+                        onToggleTorrentExpanded = { server, hash ->
+                            viewModel.toggleTorrentExpanded(server, hash)
+                        },
+                        onRefreshTorrent = { server, hash ->
+                            viewModel.refreshSingleTorrent(server, hash)
+                        },
+                        onRemoveTorrent = { server, hash ->
+                            viewModel.removeTorrentFromServer(server, hash)
+                        },
+                        onPlayRequest = { req, forceMode ->
+                            viewModel.requestPlayback(req, forceMode, ::launchExternal)
+                        },
+                        onShowMessage = { viewModel.showUiMessage(it) }
+                    )
+
                     MainTab.PROFILE -> ProfileScreen(
                         user = user,
                         playerPreference = playerPreference,
@@ -384,6 +432,16 @@ private fun MainShell(user: FirebaseUser) {
             },
             onAddInline = { name, raw ->
                 viewModel.addIptvPlaylistFromInline(name, raw)
+            }
+        )
+    }
+
+    if (showAddTorrServerDialog) {
+        AddTorrServerDialog(
+            initialRegion = addTorrServerInitialRegion,
+            onDismiss = { showAddTorrServerDialog = false },
+            onConfirm = { name, baseUrl, region, username, password ->
+                viewModel.addTorrServer(name, baseUrl, region, username, password)
             }
         )
     }
